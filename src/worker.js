@@ -1,4 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import csc311 from "./csc311/worker.mjs";
+import { COURSE_PATH as CSC311_PATH } from "./csc311/project.mjs";
+
+export { JavaProject, ProjectDirectory, Submission } from "./csc311/worker.mjs";
 
 // Keep the size limits in sync with public/instructor.js
 const MAX_PAGE_CHARS = 900_000;
@@ -820,6 +824,9 @@ async function homeOf(env, code) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === CSC311_PATH || url.pathname.startsWith(`${CSC311_PATH}/`)) {
+      return csc311.fetch(request, env);
+    }
     if (/^\/api\/(signup|login|logout|account(\/worker|\/password)?|invites(\/[A-Za-z0-9-]{1,40})?)$/.test(url.pathname)) {
       const out = new Request("https://directory/public" + url.pathname.slice("/api".length), request);
       out.headers.set("X-Site-Origin", url.origin);

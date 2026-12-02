@@ -2,13 +2,26 @@
   "name": "unpaged",
   "main": "src/worker.js",
   "compatibility_date": "2026-01-01",
-  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/csc311fall2026", "/csc311fall2026/*"]
+  },
   "durable_objects": {
     "bindings": [
       { "name": "COURSE", "class_name": "Course" },
-      { "name": "DIRECTORY", "class_name": "Directory" }
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "SUBMISSIONS", "class_name": "Submission" },
+      { "name": "PROJECT_DIRECTORY", "class_name": "ProjectDirectory" },
+      { "name": "JAVA_PROJECTS", "class_name": "JavaProject" }
     ]
   },
-  // SQLite-backed Durable Objects are available on the free plan.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Course", "Directory"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Course", "Directory"] },
+    { "tag": "csc311-v1", "new_sqlite_classes": ["Submission", "ProjectDirectory", "JavaProject"] }
+  ],
+  "containers": [
+    { "class_name": "JavaProject", "image": "./src/csc311/runner/Dockerfile", "instance_type": "basic", "max_instances": 40 }
+  ]
 }
