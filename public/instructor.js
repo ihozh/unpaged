@@ -107,7 +107,83 @@ function showAccount(account) {
   $("worker-key").value = "";
   $("worker-off").hidden = !account.worker;
   $("invites").hidden = !account.owner;
+  $("accounts").hidden = !account.owner;
   if (account.owner) showInvites();
+  if (account.owner) showAccounts(account.name);
+}
+
+// ---------- Instructor accounts and password reset links (site owner) ----------
+
+async function showAccounts(me) {
+  const res = await call("/accounts");
+  if (!res.ok) return;
+  const time = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  $("account-list").replaceChildren(
+    ...(await res.json()).map((acct) => {
+      const li = document.createElement("li");
+      const name = document.createElement("code");
+      name.textContent = acct.name;
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      const about = [acct.name === me ? "You" : "", acct.owner ? "Site owner" : ""].filter(Boolean);
+      const describe = (until) => (meta.textContent = [...about, until ? `Reset link works until ${time(until)}` : ""].filter(Boolean).join(" · "));
+      describe(acct.resetUntil);
+      // The link is shown once, when it is made: only its digest is kept after that.
+      const link = document.createElement("input");
+      link.type = "text";
+      link.readOnly = true;
+      link.className = "reset-link";
+      link.setAttribute("aria-label", `Reset link for ${acct.name}`);
+      link.hidden = true;
+      link.onfocus = () => link.select();
+      const make = document.createElement("button");
+      make.type = "button";
+      make.className = "btn-quiet";
+      make.textContent = acct.resetUntil ? "New reset link" : "Reset link";
+      const withdraw = document.createElement("button");
+      withdraw.type = "button";
+      withdraw.className = "btn-quiet";
+      withdraw.textContent = "Withdraw";
+      withdraw.hidden = !acct.resetUntil;
+      const path = `/accounts/${encodeURIComponent(acct.name)}/reset`;
+      make.onclick = async () => {
+        $("accounts-error").textContent = "";
+        try {
+          const res = await call(path, { method: "POST" });
+          if (!res.ok) throw new Error(await res.text());
+          const made = await res.json();
+          link.value = `${location.origin}/instructor?reset=${made.token}&name=${encodeURIComponent(made.name)}`;
+          link.hidden = false;
+          withdraw.hidden = false;
+          describe(made.expires);
+          let copied = false;
+          try {
+            await navigator.clipboard.writeText(link.value);
+            copied = true;
+          } catch {}
+          make.textContent = copied ? "Copied" : "New reset link";
+          setTimeout(() => (make.textContent = "New reset link"), 1500);
+        } catch (err) {
+          $("accounts-error").textContent = err.message;
+        }
+      };
+      withdraw.onclick = async () => {
+        $("accounts-error").textContent = "";
+        try {
+          const res = await call(path, { method: "DELETE" });
+          if (!res.ok) throw new Error(await res.text());
+          link.hidden = true;
+          withdraw.hidden = true;
+          make.textContent = "Reset link";
+          describe(null);
+        } catch (err) {
+          $("accounts-error").textContent = err.message;
+        }
+      };
+      li.append(name, make, withdraw, meta, link);
+      return li;
+    }),
+  );
 }
 
 // ---------- Invitation codes (site owner) ----------
@@ -718,7 +794,19 @@ function setSigningUp(on) {
   $("login-mode").textContent = signingUp ? "I have an account" : "Create an account";
   $("login-error").textContent = "";
 }
-$("login-mode").addEventListener("click", () => setSigningUp(!signingUp));
+// A reset link: /instructor?reset=TOKEN&name=NAME asks only for the new password.
+const resetting = Boolean(params.get("reset"));
+$("login-mode").addEventListener("click", () => (resetting ? location.assign("/instructor") : setSigningUp(!signingUp)));
+if (resetting) {
+  $("login-h").textContent = "Set a new password";
+  $("login-lede").textContent = "Choose a new password for your instructor account. Devices signed in to it are signed out.";
+  $("name").value = params.get("name") || "";
+  $("name").readOnly = true;
+  $("password").autocomplete = "new-password";
+  $("password").previousSibling.textContent = "New password ";
+  $("login-submit").textContent = "Set password";
+  $("login-mode").textContent = "Sign in instead";
+}
 // An invitation link: /instructor?invite=CODE opens the sign-up form with the code filled in.
 if (params.get("invite")) {
   setSigningUp(true);
@@ -730,9 +818,9 @@ $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("login-error").textContent = "";
   try {
-    const res = await fetch(signingUp ? "/api/signup" : "/api/login", {
+    const res = await fetch(resetting ? "/api/reset" : signingUp ? "/api/signup" : "/api/login", {
       method: "POST",
-      body: JSON.stringify({ name: $("name").value, password: $("password").value, invite: $("invite").value }),
+      body: JSON.stringify({ name: $("name").value, password: $("password").value, invite: $("invite").value, token: params.get("reset") || undefined }),
     });
     if (!res.ok) throw new Error(await res.text());
     token = (await res.json()).token;
@@ -741,6 +829,8 @@ $("login-form").addEventListener("submit", async (e) => {
     } catch {}
     $("password").value = "";
     $("invite").value = "";
+    // The link is spent: leave it, so that a reload does not ask for a password again.
+    if (resetting) return location.replace("/instructor");
     await enter();
   } catch (err) {
     $("login-error").textContent = err.message;
@@ -765,6 +855,6 @@ $("sign-out").addEventListener("click", async () => {
   show("login");
 });
 
-if (params.get("invite")) show("login");
+if (params.get("invite") || resetting) show("login");
 else if (token) enter().catch(() => show("login"));
 else show("login");

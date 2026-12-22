@@ -29,8 +29,8 @@
     <section class="hero">
       <div class="ss-wrap hero-in split">
         <div class="hero-text">
-          <h1>Instructor sign-in</h1>
-          <p class="ss-lede">Create courses, add decks and teach a class.</p>
+          <h1 id="login-h">Instructor sign-in</h1>
+          <p class="ss-lede" id="login-lede">Create courses, add decks and teach a class.</p>
         </div>
         <form class="card float" id="login-form">
           <label class="field">Name
@@ -109,6 +109,14 @@
               <div class="row"><button class="ss-btn" type="submit">Create a code</button></div>
               <ul class="list invites" id="invite-list"></ul>
             </form>
+          </details>
+          <details id="accounts" hidden>
+            <summary>Instructor accounts</summary>
+            <div class="account-form">
+              <p class="muted">For an instructor who forgot their password, make a reset link and send it to them. They choose a new password with it. The link works once, for 24 hours.</p>
+              <div class="error" id="accounts-error" role="alert"></div>
+              <ul class="list invites" id="account-list"></ul>
+            </div>
           </details>
           <details>
             <summary>Change password</summary>

@@ -27,7 +27,9 @@ Other instructors join with an invitation code. The site owner creates codes und
 
 With the link open, the instructor chooses a name and a password. From then on they manage their own courses without anyone's help. Each instructor sees and can change only their own courses.
 
-There is no email, so a forgotten password is reset by the site owner:
+There is no email, so a forgotten password goes through the site owner. Under **Account > Instructor accounts** on the course list, the site owner selects **Reset link** on the instructor's row and sends them the link, which is copied when it is made. The instructor opens it and chooses a new password. The link works once, for 24 hours; making a new one, or **Withdraw**, cancels it. Setting the new password signs the account out on every other device. The site owner never sees the password.
+
+If the site owner is the one locked out, the key sets a password directly:
 
 ```sh
 curl -X POST https://YOUR-SITE/api/account/password \

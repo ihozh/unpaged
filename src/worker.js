@@ -47,6 +47,7 @@ const CODE = /^[A-Z0-9]{6}$/;
 const SESSION_MS = 90 * 24 * 3600 * 1000;
 const MAX_FAILS = 10; // wrong passwords in a row before sign-in pauses
 const LOCK_MS = 15 * 60 * 1000;
+const RESET_MS = 24 * 3600 * 1000; // how long a password reset link works
 // A live class ends by itself once its instructor has had no window open on the course for this long.
 const AWAY_MS = 3 * 60 * 1000;
 
@@ -87,6 +88,10 @@ const bearer = (request) => (request.headers.get("Authorization") || "").replace
 // An instructor may keep their courses in their own copy of this Worker. The account then
 // holds that Worker's address and its INSTRUCTOR_KEY, and each of those courses is listed
 // here with the address, so this site can pass requests for it along.
+//
+// There is no email, so a forgotten password goes through the site owner, who makes a reset
+// link for the account and sends it on. The link works once, for a day, and only its digest
+// is kept. Whoever opens it chooses the new password, so the site owner never learns it.
 //
 // Paths under /public are reachable from the internet (as /api/...); the rest are called
 // only by the Worker below.
@@ -190,6 +195,28 @@ export class Directory extends DurableObject {
       return text("ok");
     }
 
+    // Someone with a reset link chooses a new password. Every device signed in to the account
+    // is signed out, and this one is signed in.
+    if (path === "/public/reset" && method === "POST") {
+      const name = str(body?.name).trim().toLowerCase();
+      const target = NAME.test(name) ? await store.get(`user:${name}`) : null;
+      const given = await sha256(str(body?.token));
+      if (!target?.reset || target.reset.expires < Date.now() || !(await same(given, target.reset.hash))) {
+        return text("This reset link has been used or has expired. Ask the site owner for a new one.", 403);
+      }
+      if (str(body?.password).length < 8 || str(body.password).length > 200) return text("Use a password of at least 8 characters.", 400);
+      const salt = randomHex(16);
+      const hash = await passwordHash(body.password, salt);
+      // Read again: nothing but storage is waited for from here on, so a link opened twice at once works once.
+      const user = await store.get(`user:${name}`);
+      if (!user?.reset || !(await same(given, user.reset.hash))) return text("This reset link has been used or has expired. Ask the site owner for a new one.", 403);
+      delete user.reset;
+      await store.put(`user:${name}`, { ...user, salt, hash, fails: 0, lockedUntil: 0 });
+      const sessions = await store.list({ prefix: "session:" });
+      await store.delete([...sessions].filter(([, s]) => s.name === name).map(([key]) => key));
+      return Response.json({ name, token: await this.newSession(name) });
+    }
+
     const token = bearer(request);
     const user = await this.userOf(token);
     if (!user) return text("sign in first", 401);
@@ -220,6 +247,38 @@ export class Directory extends DurableObject {
       // Withdrawing a used code only removes it from the list; the account stays.
       if (method === "DELETE") {
         await store.delete(inviteKey(decodeURIComponent(path.slice("/public/invites/".length))));
+        return text("ok");
+      }
+      return text("not found", 404);
+    }
+
+    // Accounts: the site-owner accounts list them, and make a reset link for one whose
+    // password is forgotten. A new link replaces the one made before it.
+    if (path.startsWith("/public/accounts")) {
+      if (!user.owner) return text("only the site owner manages accounts", 403);
+      if (path === "/public/accounts" && method === "GET") {
+        const all = [...(await store.list({ prefix: "user:" })).values()];
+        return Response.json(
+          all
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((u) => ({ name: u.name, owner: Boolean(u.owner), created: u.created, resetUntil: u.reset?.expires > Date.now() ? u.reset.expires : null })),
+        );
+      }
+      const m = path.match(/^\/public\/accounts\/([^/]+)\/reset$/);
+      let target = null;
+      try {
+        target = m && (await store.get(`user:${decodeURIComponent(m[1]).toLowerCase()}`));
+      } catch {}
+      if (!m || !target) return text("No such account.", 404);
+      if (method === "POST") {
+        const secret = randomHex(32);
+        target.reset = { hash: await sha256(secret), expires: Date.now() + RESET_MS, by: user.name };
+        await store.put(`user:${target.name}`, target);
+        return Response.json({ name: target.name, token: secret, expires: target.reset.expires });
+      }
+      if (method === "DELETE") {
+        delete target.reset;
+        await store.put(`user:${target.name}`, target);
         return text("ok");
       }
       return text("not found", 404);
@@ -827,7 +886,7 @@ export default {
     if (url.pathname === CSC311_PATH || url.pathname.startsWith(`${CSC311_PATH}/`)) {
       return csc311.fetch(request, env);
     }
-    if (/^\/api\/(signup|login|logout|account(\/worker|\/password)?|invites(\/[A-Za-z0-9-]{1,40})?)$/.test(url.pathname)) {
+    if (/^\/api\/(signup|login|logout|account(\/worker|\/password)?|accounts(\/[A-Za-z0-9._@+%-]{3,200}\/reset)?|reset|invites(\/[A-Za-z0-9-]{1,40})?)$/.test(url.pathname)) {
       const out = new Request("https://directory/public" + url.pathname.slice("/api".length), request);
       out.headers.set("X-Site-Origin", url.origin);
       return directory(env).fetch(out);

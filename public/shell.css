@@ -45,7 +45,7 @@ button, input { font: inherit; color: inherit; }
 .card.float { box-shadow: var(--ss-shadow); padding: 28px; }
 .card.list-card { padding-bottom: 20px; gap: 20px; }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ss-muted); }
-.field input[type="text"], .field input[type="password"] {
+.field input[type="text"], .field input[type="password"], .invites .reset-link {
   min-height: 44px; padding: 8px 14px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius);
   background: #fff; font-weight: 400; color: var(--ss-fg); width: 100%;
 }
@@ -205,6 +205,7 @@ dialog.ask p { margin: 0; }
 .invites li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 0 8px; }
 .invites code { font-size: 15px; font-weight: 600; letter-spacing: .04em; }
 .invites .meta { grid-column: 1 / -1; white-space: normal; }
+.invites .reset-link { grid-column: 1 / -1; margin-top: 8px; font-size: 14px; }
 .invites .used code { text-decoration: line-through; color: var(--ss-muted); }
 .check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--ss-muted); white-space: nowrap; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--ss-green); }
