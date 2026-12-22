@@ -107,6 +107,8 @@ function showAccount(account) {
   $("worker-key").value = "";
   $("worker-off").hidden = !account.worker;
   $("invites").hidden = !account.owner;
+  $("account-email").value = account.email || "";
+  $("email-now").textContent = account.email ? "" : "You have not given one yet.";
   $("accounts").hidden = !account.owner;
   if (account.owner) showInvites();
   if (account.owner) showAccounts(account.name);
@@ -125,7 +127,7 @@ async function showAccounts(me) {
       name.textContent = acct.name;
       const meta = document.createElement("span");
       meta.className = "meta";
-      const about = [acct.name === me ? "You" : "", acct.owner ? "Site owner" : ""].filter(Boolean);
+      const about = [acct.name === me ? "You" : "", acct.owner ? "Site owner" : "", acct.email || "No email"].filter(Boolean);
       const describe = (until) => (meta.textContent = [...about, until ? `Reset link works until ${time(until)}` : ""].filter(Boolean).join(" · "));
       describe(acct.resetUntil);
       // The link is shown once, when it is made: only its digest is kept after that.
@@ -254,6 +256,21 @@ $("worker-off").addEventListener("click", async () => {
   if (res.ok) showAccount(await res.json());
 });
 
+$("email-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("email-error").textContent = "";
+  $("email-done").textContent = "";
+  try {
+    const res = await call("/account/email", { method: "PUT", body: JSON.stringify({ email: $("account-email").value, current: $("email-current").value }) });
+    if (!res.ok) throw new Error(await res.text());
+    const saved = (await res.json()).email;
+    $("email-current").value = "";
+    $("email-now").textContent = saved ? "" : "You have not given one yet.";
+    $("email-done").textContent = saved ? "Saved." : "Removed.";
+  } catch (err) {
+    $("email-error").textContent = err.message;
+  }
+});
 $("password-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("password-error").textContent = "";
@@ -784,26 +801,42 @@ async function enter() {
   }
 }
 
+// The sign-in form also creates an account, and asks for a reset link by email.
 let signingUp = false;
-function setSigningUp(on) {
-  signingUp = on;
+let forgetting = false;
+function setLoginMode(mode) {
+  signingUp = mode === "signup";
+  forgetting = mode === "forgot";
+  $("name-field").hidden = forgetting;
+  $("name").required = !forgetting;
+  $("password-field").hidden = forgetting;
+  $("password").required = !forgetting;
+  $("email-field").hidden = !signingUp && !forgetting;
+  $("email").required = forgetting;
+  $("email-label").textContent = signingUp ? "Email (optional, for a forgotten password)" : "Email";
   $("invite-field").hidden = !signingUp;
   $("invite").required = signingUp;
   $("password").autocomplete = signingUp ? "new-password" : "current-password";
-  $("login-submit").textContent = signingUp ? "Create account" : "Sign in";
-  $("login-mode").textContent = signingUp ? "I have an account" : "Create an account";
+  $("login-submit").textContent = forgetting ? "Send reset link" : signingUp ? "Create account" : "Sign in";
+  $("login-submit").hidden = false;
+  $("login-mode").textContent = forgetting ? "Back to sign in" : signingUp ? "I have an account" : "Create an account";
+  $("login-forgot").hidden = mode !== "signin";
   $("login-error").textContent = "";
+  $("login-done").hidden = true;
 }
+const setSigningUp = (on) => setLoginMode(on ? "signup" : "signin");
+$("login-forgot").addEventListener("click", () => setLoginMode("forgot"));
 // A reset link: /instructor?reset=TOKEN&name=NAME asks only for the new password.
 const resetting = Boolean(params.get("reset"));
-$("login-mode").addEventListener("click", () => (resetting ? location.assign("/instructor") : setSigningUp(!signingUp)));
+$("login-mode").addEventListener("click", () => (resetting ? location.assign("/instructor") : setLoginMode(signingUp || forgetting ? "signin" : "signup")));
 if (resetting) {
   $("login-h").textContent = "Set a new password";
   $("login-lede").textContent = "Choose a new password for your instructor account. Devices signed in to it are signed out.";
   $("name").value = params.get("name") || "";
   $("name").readOnly = true;
   $("password").autocomplete = "new-password";
-  $("password").previousSibling.textContent = "New password ";
+  $("password-label").textContent = "New password";
+  $("login-forgot").hidden = true;
   $("login-submit").textContent = "Set password";
   $("login-mode").textContent = "Sign in instead";
 }
@@ -818,9 +851,18 @@ $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("login-error").textContent = "";
   try {
+    if (forgetting) {
+      const res = await fetch("/api/forgot", { method: "POST", body: JSON.stringify({ email: $("email").value }) });
+      if (!res.ok) throw new Error(await res.text());
+      $("login-done").textContent = `If an instructor account has ${$("email").value.trim()} as its email, a link to set a new password is on its way. It works for one hour. No email? Ask the site owner for a reset link.`;
+      $("login-done").hidden = false;
+      $("email-field").hidden = true;
+      $("login-submit").hidden = true;
+      return;
+    }
     const res = await fetch(resetting ? "/api/reset" : signingUp ? "/api/signup" : "/api/login", {
       method: "POST",
-      body: JSON.stringify({ name: $("name").value, password: $("password").value, invite: $("invite").value, token: params.get("reset") || undefined }),
+      body: JSON.stringify({ name: $("name").value, password: $("password").value, invite: $("invite").value, email: signingUp ? $("email").value : undefined, token: params.get("reset") || undefined }),
     });
     if (!res.ok) throw new Error(await res.text());
     token = (await res.json()).token;
@@ -829,6 +871,7 @@ $("login-form").addEventListener("submit", async (e) => {
     } catch {}
     $("password").value = "";
     $("invite").value = "";
+    $("email").value = "";
     // The link is spent: leave it, so that a reload does not ask for a password again.
     if (resetting) return location.replace("/instructor");
     await enter();

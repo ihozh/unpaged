@@ -9,6 +9,10 @@
       { "name": "DIRECTORY", "class_name": "Directory" }
     ]
   },
+  // Reset links for forgotten passwords are sent by Cloudflare Email Service, from MAIL_FROM.
+  // Its domain has to be onboarded for sending in this account (see the README).
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": { "MAIL_FROM": "noreply@socialshields.org" },
   // SQLite-backed Durable Objects are available on the free plan.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Course", "Directory"] },

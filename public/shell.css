@@ -45,7 +45,7 @@ button, input { font: inherit; color: inherit; }
 .card.float { box-shadow: var(--ss-shadow); padding: 28px; }
 .card.list-card { padding-bottom: 20px; gap: 20px; }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ss-muted); }
-.field input[type="text"], .field input[type="password"], .invites .reset-link {
+.field input[type="text"], .field input[type="password"], .field input[type="email"], .invites .reset-link {
   min-height: 44px; padding: 8px 14px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius);
   background: #fff; font-weight: 400; color: var(--ss-fg); width: 100%;
 }

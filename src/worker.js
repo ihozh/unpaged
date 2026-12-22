@@ -43,7 +43,13 @@ const CODE = /^[A-Z0-9]{6}$/;
 const SESSION_MS = 90 * 24 * 3600 * 1000;
 const MAX_FAILS = 10; // wrong passwords in a row before sign-in pauses
 const LOCK_MS = 15 * 60 * 1000;
-const RESET_MS = 24 * 3600 * 1000; // how long a password reset link works
+const RESET_MS = 24 * 3600 * 1000; // how long a password reset link from the site owner works
+const MAILED_RESET_MS = 3600 * 1000; // and one sent by email
+const HOUR_MS = 3600 * 1000;
+const MAX_MAILS_EACH = 3; // reset emails to one account in an hour
+const MAX_MAILS = 60; // and from the whole site
+const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
+const emailOf = (typed) => (typeof typed === "string" && typed.length <= 254 && EMAIL.test(typed.trim()) ? typed.trim().toLowerCase() : null);
 // A live class ends by itself once its instructor has had no window open on the course for this long.
 const AWAY_MS = 3 * 60 * 1000;
 
@@ -85,9 +91,11 @@ const bearer = (request) => (request.headers.get("Authorization") || "").replace
 // holds that Worker's address and its INSTRUCTOR_KEY, and each of those courses is listed
 // here with the address, so this site can pass requests for it along.
 //
-// There is no email, so a forgotten password goes through the site owner, who makes a reset
-// link for the account and sends it on. The link works once, for a day, and only its digest
-// is kept. Whoever opens it chooses the new password, so the site owner never learns it.
+// A forgotten password is set again through a reset link. The link works once and only its
+// digest is kept; whoever opens it chooses the new password. An account that has an email
+// address gets the link by email, on asking for it at sign-in (if this Worker has the EMAIL
+// binding and MAIL_FROM, see the README). For any account the site owner can make a link
+// and send it on. "email:ADDRESS" holds the name of the account with that address.
 //
 // Paths under /public are reachable from the internet (as /api/...); the rest are called
 // only by the Worker below.
@@ -148,17 +156,21 @@ export class Directory extends DurableObject {
       const password = str(body?.password);
       if (!NAME.test(name)) return text("Use 3 to 64 letters, digits or . _ @ + - for the name.", 400);
       if (password.length < 8 || password.length > 200) return text("Use a password of at least 8 characters.", 400);
+      const email = str(body?.email).trim() ? emailOf(body.email) : "";
+      if (email === null) return text("That email address does not look right.", 400);
       const salt = randomHex(16);
       const hash = await passwordHash(password, salt);
       // From here to the last put there is nothing to wait for but storage, so two people
       // signing up at once cannot take the same name or the same code.
       if (await store.get(`user:${name}`)) return text("That name is taken.", 409);
+      if (email && (await store.get(`email:${email}`))) return text("That email address is used by another account.", 409);
       if (!owner) {
         const invite = await store.get(inviteKey(typed));
         if (invite?.usedBy !== "") return wrong();
         await store.put(inviteKey(typed), { ...invite, usedBy: name, usedAt: Date.now() });
       }
-      await store.put(`user:${name}`, { name, salt, hash, owner, created: Date.now() });
+      await store.put(`user:${name}`, { name, salt, hash, owner, created: Date.now(), ...(email ? { email } : {}) });
+      if (email) await store.put(`email:${email}`, name);
       return Response.json({ name, token: await this.newSession(name) });
     }
 
@@ -213,6 +225,39 @@ export class Directory extends DurableObject {
       return Response.json({ name, token: await this.newSession(name) });
     }
 
+    // Someone who forgot their password asks for a reset link by email. The reply is the same
+    // whether or not an account has that address, and does not wait for the email.
+    if (path === "/public/forgot" && method === "POST") {
+      const { EMAIL: mailer, MAIL_FROM } = this.env;
+      if (!mailer || !MAIL_FROM) return text("This site does not send email. Ask the site owner for a reset link.", 503);
+      const email = emailOf(body?.email);
+      if (!email) return text("That email address does not look right.", 400);
+      const name = await store.get(`email:${email}`);
+      const target = name ? await store.get(`user:${name}`) : null;
+      const now = Date.now();
+      const recent = (times) => (times || []).filter((t) => now - t < HOUR_MS);
+      const site = recent(await store.get("mailed"));
+      if (target?.email === email && recent(target.mailed).length < MAX_MAILS_EACH && site.length < MAX_MAILS) {
+        const secret = randomHex(32);
+        target.reset = { hash: await sha256(secret), expires: now + MAILED_RESET_MS, by: "email" };
+        target.mailed = [...recent(target.mailed), now];
+        await store.put(`user:${name}`, target);
+        await store.put("mailed", [...site, now]);
+        const link = `${request.headers.get("X-Site-Origin")}/instructor?reset=${secret}&name=${encodeURIComponent(name)}`;
+        this.ctx.waitUntil(
+          mailer
+            .send({
+              to: email,
+              from: { email: MAIL_FROM, name: "Unpaged" },
+              subject: "Reset your Unpaged password",
+              text: `Someone asked to reset the password of the Unpaged instructor account "${name}".\n\nTo choose a new password, open this link within one hour:\n${link}\n\nThe link works once. If you did not ask for this, ignore this email: your password stays as it is.\n`,
+            })
+            .catch((err) => console.error("reset email not sent:", err?.code || "", err?.message || err)),
+        );
+      }
+      return text("ok");
+    }
+
     const token = bearer(request);
     const user = await this.userOf(token);
     if (!user) return text("sign in first", 401);
@@ -223,7 +268,23 @@ export class Directory extends DurableObject {
     }
 
     if (path === "/public/account" && method === "GET") {
-      return Response.json({ name: user.name, owner: Boolean(user.owner), worker: user.worker?.origin || null });
+      return Response.json({ name: user.name, owner: Boolean(user.owner), worker: user.worker?.origin || null, email: user.email || null });
+    }
+
+    // The address a reset link is sent to. Changing it takes the password, as changing the password does.
+    if (path === "/public/account/email" && method === "PUT") {
+      const email = str(body?.email).trim() ? emailOf(body.email) : "";
+      if (email === null) return text("That email address does not look right.", 400);
+      if (!(await same(await passwordHash(str(body?.current), user.salt), user.hash))) return text("The current password is not right.", 403);
+      const fresh = await store.get(`user:${user.name}`);
+      const taken = email ? await store.get(`email:${email}`) : null;
+      if (taken && taken !== fresh.name) return text("That email address is used by another account.", 409);
+      if (fresh.email && fresh.email !== email) await store.delete(`email:${fresh.email}`);
+      if (email) await store.put(`email:${email}`, fresh.name);
+      if (email) fresh.email = email;
+      else delete fresh.email;
+      await store.put(`user:${fresh.name}`, fresh);
+      return Response.json({ name: fresh.name, email: email || null });
     }
 
     // Invitation codes: the site-owner accounts create, list and withdraw them.
@@ -257,7 +318,7 @@ export class Directory extends DurableObject {
         return Response.json(
           all
             .sort((a, b) => a.name.localeCompare(b.name))
-            .map((u) => ({ name: u.name, owner: Boolean(u.owner), created: u.created, resetUntil: u.reset?.expires > Date.now() ? u.reset.expires : null })),
+            .map((u) => ({ name: u.name, owner: Boolean(u.owner), created: u.created, email: u.email || null, resetUntil: u.reset?.expires > Date.now() ? u.reset.expires : null })),
         );
       }
       const m = path.match(/^\/public\/accounts\/([^/]+)\/reset$/);
@@ -879,7 +940,7 @@ async function homeOf(env, code) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (/^\/api\/(signup|login|logout|account(\/worker|\/password)?|accounts(\/[A-Za-z0-9._@+%-]{3,200}\/reset)?|reset|invites(\/[A-Za-z0-9-]{1,40})?)$/.test(url.pathname)) {
+    if (/^\/api\/(signup|login|logout|account(\/worker|\/password|\/email)?|forgot|accounts(\/[A-Za-z0-9._@+%-]{3,200}\/reset)?|reset|invites(\/[A-Za-z0-9-]{1,40})?)$/.test(url.pathname)) {
       const out = new Request("https://directory/public" + url.pathname.slice("/api".length), request);
       out.headers.set("X-Site-Origin", url.origin);
       return directory(env).fetch(out);

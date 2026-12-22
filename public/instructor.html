@@ -33,19 +33,24 @@
           <p class="ss-lede" id="login-lede">Create courses, add decks and teach a class.</p>
         </div>
         <form class="card float" id="login-form">
-          <label class="field">Name
+          <label class="field" id="name-field">Name
             <input type="text" id="name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
           </label>
-          <label class="field">Password
+          <label class="field" id="password-field"><span id="password-label">Password</span>
             <input type="password" id="password" autocomplete="current-password" minlength="8" maxlength="200" required>
+          </label>
+          <label class="field" id="email-field" hidden><span id="email-label">Email</span>
+            <input type="email" id="email" autocomplete="email" maxlength="254">
           </label>
           <label class="field" id="invite-field" hidden>Invitation code
             <input type="password" id="invite" autocomplete="off">
           </label>
           <div class="error" id="login-error" role="alert"></div>
+          <p class="muted" id="login-done" role="status" hidden></p>
           <div class="row">
             <button class="ss-btn" type="submit" id="login-submit">Sign in</button>
             <button class="btn-quiet" type="button" id="login-mode">Create an account</button>
+            <button class="btn-quiet" type="button" id="login-forgot">Forgot password?</button>
           </div>
         </form>
       </div>
@@ -117,6 +122,20 @@
               <div class="error" id="accounts-error" role="alert"></div>
               <ul class="list invites" id="account-list"></ul>
             </div>
+          </details>
+          <details>
+            <summary>Email for a forgotten password</summary>
+            <form class="account-form" id="email-form">
+              <p class="muted">If you forget your password, a link to set a new one is sent to this address. <span id="email-now"></span></p>
+              <label class="field">Email
+                <input type="email" id="account-email" autocomplete="email" maxlength="254">
+              </label>
+              <label class="field">Current password
+                <input type="password" id="email-current" autocomplete="current-password" required>
+              </label>
+              <div class="error" id="email-error" role="alert"></div>
+              <div class="row"><button class="ss-btn" type="submit">Save</button><span class="muted" id="email-done" role="status"></span></div>
+            </form>
           </details>
           <details>
             <summary>Change password</summary>

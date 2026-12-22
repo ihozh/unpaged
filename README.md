@@ -27,7 +27,15 @@ Other instructors join with an invitation code. The site owner creates codes und
 
 With the link open, the instructor chooses a name and a password. From then on they manage their own courses without anyone's help. Each instructor sees and can change only their own courses.
 
-There is no email, so a forgotten password goes through the site owner. Under **Account > Instructor accounts** on the course list, the site owner selects **Reset link** on the instructor's row and sends them the link, which is copied when it is made. The instructor opens it and chooses a new password. The link works once, for 24 hours; making a new one, or **Withdraw**, cancels it. Setting the new password signs the account out on every other device. The site owner never sees the password.
+An instructor who forgot their password chooses **Forgot password?** at sign-in and enters their email address. If an account has that address, a link to set a new password is sent to it. The link works once, for one hour. The page says the same thing whether or not an account has the address. An account gets at most 3 of these emails an hour, and the site sends at most 60.
+
+The email address is optional. It is entered when the account is created, or later under **Account > Email for a forgotten password** (which asks for the current password). Addresses are not verified, so a mistyped one gets no email.
+
+For an account with no email, or when email is not set up, the site owner makes the link: under **Account > Instructor accounts** on the course list, select **Reset link** on the instructor's row and send them the link, which is copied when it is made. That link works once, for 24 hours; making a new one, or **Withdraw**, cancels it. Either way, setting the new password signs the account out on every other device, and the site owner never sees the password.
+
+### Setting up email
+
+Email is sent by Cloudflare Email Service from the address in `MAIL_FROM` (`wrangler.jsonc`). Its domain must use Cloudflare DNS in the same account and be onboarded once: in the Cloudflare dashboard, **Compute > Email Service > Email Sending > Onboard Domain**. Sending to any address needs the Workers Paid plan; on the free plan Cloudflare delivers only to addresses verified in the account. A deployment in another account should change `MAIL_FROM` to its own domain, or remove `send_email` and `MAIL_FROM`, which turns the email off and leaves the site owner's links.
 
 If the site owner is the one locked out, the key sets a password directly:
 
